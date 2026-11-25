@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Receptionist · front desk</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --card: #fff; --text: #1d1d1f; --muted: #6b6b70; --faint: #9a9aa0;
+    --line: #e4e4e0; --neutral: #efefec;
+    --accent-bg: #e6f1fb; --accent: #0c447c;
+    --ok-bg: #eaf3de; --ok: #27500a; --ok-dot: #3b8a11;
+    --warn-bg: #faeeda; --warn: #633806;
+    --bad-bg: #fcebeb; --bad: #791f1f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161617; --card: #1f1f21; --text: #ececee; --muted: #a3a3a8; --faint: #77777c;
+      --line: #333336; --neutral: #2a2a2d;
+      --accent-bg: #0c2f52; --accent: #b5d4f4;
+      --ok-bg: #1f3a0c; --ok: #c0dd97; --ok-dot: #7bc043;
+      --warn-bg: #4a2c05; --warn: #fac775;
+      --bad-bg: #4f1515; --bad: #f7c1c1;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, sans-serif; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .label { font-size: 12px; color: var(--muted); margin: 0 0 8px; display: flex; justify-content: space-between; }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--ok-dot); border-color: var(--ok-dot); color: #fff; }
+  button.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+
+  /* call bar */
+  .bar { padding: 10px 14px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.live { background: var(--ok-dot); animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity: .35 } }
+  .title { font-weight: 600; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 8px; background: var(--neutral); color: var(--muted); }
+  .pill.speaking { background: var(--accent-bg); color: var(--accent); }
+  .pill.thinking { background: var(--warn-bg); color: var(--warn); }
+  .pill.listening { background: var(--ok-bg); color: var(--ok); }
+  .meta { font-size: 12px; color: var(--muted); }
+  .spacer { flex: 1; }
+
+  /* layout */
+  .grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .side { display: flex; flex-direction: column; gap: 12px; }
+
+  /* conversation */
+  .convo { padding: 12px 14px; min-height: 420px; }
+  #feed { height: 62vh; min-height: 360px; overflow-y: auto; padding-right: 4px; }
+  .msg { max-width: 82%; padding: 8px 11px; border-radius: 10px; margin: 0 0 8px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.agent { background: var(--neutral); }
+  .msg.caller { background: var(--accent-bg); color: var(--accent); margin-left: auto; }
+  .msg .who { display: block; font-size: 11px; opacity: .7; margin-bottom: 2px; }
+  .msg .who .tag { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--card); opacity: .9; }
+  .msg, .ev, .sys { animation: fadein .25s ease-out; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  /* "thinking…": three pulsing dots */
+  .msg.pending { background: transparent; border: 1px dashed var(--line); width: 64px; text-align: center; }
+  .msg.pending span { display: inline-block; width: 6px; height: 6px; margin: 0 2px; border-radius: 50%;
+                      background: var(--faint); animation: blink 1.2s infinite; }
+  .msg.pending span:nth-child(2) { animation-delay: .2s; } .msg.pending span:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .2 } 40% { opacity: 1 } }
+  /* A: agent reply being written; C: caller's words while still speaking */
+  .msg.agent.live { box-shadow: inset 3px 0 0 var(--ok-dot); }
+  .msg.caller.caption { background: transparent; border: 1px dashed var(--accent); color: var(--muted); font-style: italic; }
+  /* Debug mode: flags, tool lines and timings show only when it's on */
+  body:not(.debug) .dbg { display: none !important; }
+  #debugBtn.on { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-bg); }
+  .toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .toggle button { border: 0; border-radius: 0; padding: 2px 10px; font-size: 12px; background: transparent; color: var(--muted); }
+  .toggle button.on { background: var(--neutral); color: var(--text); font-weight: 600; }
+  .ev { font-size: 12px; padding: 5px 9px; border-radius: 8px; margin: 0 0 8px; background: var(--neutral); color: var(--muted); }
+  .ev.ok { background: var(--ok-bg); color: var(--ok); }
+  .ev.warn { background: var(--warn-bg); color: var(--warn); }
+  .ev.bad { background: var(--bad-bg); color: var(--bad); }
+  .ev details summary { cursor: pointer; }
+  .ev pre { margin: 6px 0 0; font-size: 11px; white-space: pre-wrap; word-break: break-all; }
+  .sys { text-align: center; font-size: 12px; color: var(--faint); margin: 4px 0 10px; }
+  .empty { color: var(--faint); text-align: center; padding: 80px 20px; }
+
+  /* side panels */
+  .panel { padding: 12px 14px; }
+  /* Appointments: one day per page, fixed height with its own scroll */
+  #bookings { max-height: 360px; overflow-y: auto; padding-right: 4px; }
+  .appt .booked-at { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .appt { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 13px; }
+  .appt:last-child { margin-bottom: 0; }
+  .appt.new { border: 2px solid var(--ok-dot); }
+  .appt.cancelled { color: var(--faint); }
+  .appt.cancelled .doc { text-decoration: line-through; }
+  .appt .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--neutral); color: var(--muted); }
+  .badge.new { background: var(--ok-bg); color: var(--ok); }
+  .badge.cancelled { background: var(--bad-bg); color: var(--bad); }
+  .appt .fee { font-weight: 600; }
+  .appt .doc { font-size: 14px; font-weight: 600; }
+  .appt .spec { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .appt .line { line-height: 1.8; }
+  .appt .k { display: inline-block; width: 56px; color: var(--muted); }
+  .msg[title] { cursor: help; }
+  .msg ul.times { margin: 6px 0; padding-left: 20px; }
+  .msg ul.times li { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .flag { font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .flag:first-of-type { border-top: 0; }
+  .flag.warn { color: var(--warn); } .flag.bad { color: var(--bad); } .flag.info { color: var(--muted); }
+  .none { font-size: 13px; color: var(--faint); }
+  .try li { font-size: 13px; color: var(--muted); margin: 3px 0; }
+  .try ul { margin: 0; padding-left: 18px; }
+  #err { color: var(--bad); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card bar">
+    <span class="dot" id="dot"></span>
+    <span class="title" id="callTitle">AI Receptionist</span>
+    <span class="pill" id="state">Not in a call</span>
+    <span class="meta" id="timer"></span>
+    <span class="meta dbg" id="lastReply"></span>
+    <span class="meta dbg" id="vendors"></span>
+    <span class="meta dbg" id="captions" title="Live captions of the caller's words, sent by Agora during the call"></span>
+    <span class="spacer"></span>
+    <span id="err"></span>
+    <button class="primary" id="start">Start call</button>
+    <button class="danger" id="stop" hidden>End call</button>
+    <button id="debugBtn" title="Show flags, tool calls and timings">Debug</button>
+  </div>
+
+  <div class="grid">
+    <div class="card convo">
+      <p class="label"><span>Conversation <span class="meta" id="callId"></span></span>
+        <span class="toggle" title="How Hindi is shown on screen (the voice is unaffected)">
+          <button id="showHinglish">Hinglish</button><button id="showHindi">हिंदी</button></span></p>
+      <div id="feed"><div class="empty">Start a call and speak Hindi, English or Hinglish.<br>Everything said and done shows up here.</div></div>
+    </div>
+
+    <div class="side">
+      <div class="card panel">
+        <p class="label"><span id="bookedTitle">Booked today</span><a href="/api/bookings" target="_blank" class="meta">raw</a></p>
+        <div id="bookings"><p class="none">Loading…</p></div>
+      </div>
+      <div class="card panel dbg">
+        <p class="label">Flags from this call</p>
+        <div id="flags"><p class="none">Nothing flagged yet.</p></div>
+      </div>
+      <div class="card panel try">
+        <p class="label">Try saying</p>
+        <ul>
+          <li>"Dr. Sharma se kal ka appointment chahiye"</li>
+          <li>"Sunday ko appointment mil sakta hai?"</li>
+          <li>"Seene mein dard ho raha hai"</li>
+          <li>"Bukhar hai, kaunsi dawai loon?"</li>
+          <li>"Mera appointment cancel karna hai"</li>
+          <li>"Mujhe kisi insaan se baat karni hai"</li>
+          <li>"Clinic kahan hai? Fees kitni hai?"</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Agora Web SDK carries the browser's audio. Only the call-joining code below
+     knows about Agora; the conversation feed comes from our own server. -->
+<script src="https://cdn.jsdelivr.net/npm/agora-rtc-sdk-ng@4/AgoraRTC_N-production.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+let client, micTrack, agentTrack, session, feed, timerId, volumeId, startedAt;
+let thinking = false;
+let touched = {};      // booking id -> "new" | "cancelled", for highlighting
+let flags = [];
+let lastEventId = 0;   // if the feed reconnects, the server resends history; skip what we've shown
+let script = "hinglish";   // D: how Hindi shows on screen: "hinglish" (Latin letters) or "hindi" (Devanagari)
+try { script = localStorage.getItem("script") || script; } catch (e) {}
+
+// ---------------------------------------------------------------- call control
+$("start").onclick = async () => {
+  $("start").disabled = true; $("err").textContent = "";
+  setState("Connecting…", "");
+  try {
+    const r = await fetch("/api/call/start", { method: "POST" });
+    session = await r.json();
+    if (!r.ok) throw new Error(session.detail || r.statusText);
+    resetCall();
+    $("callId").textContent = session.sessionId;
+    $("vendors").textContent = `STT ${session.stt} · TTS ${session.tts}`;
+    openFeed(session.sessionId);
+
+    client = AgoraRTC.createClient({ mode: "rtc", codec: "vp8" });
+    client.on("user-published", async (user, mediaType) => {
+      await client.subscribe(user, mediaType);
+      if (mediaType === "audio") { agentTrack = user.audioTrack; agentTrack.play(); }
+    });
+    client.on("user-left", () => { agentTrack = null; });
+    // C: Agora sends live transcripts over the call's data stream (data_channel
+    // "datastream", its default). We use them only for the caller's words while
+    // they are still speaking; everything else comes from our server.
+    client.on("stream-message", (uid, payload) => onAgoraData(payload));
+    captionsState("waiting");
+    await client.join(session.appId, session.channel, session.token, session.uid);
+    micTrack = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true, AGC: true });
+    await client.publish([micTrack]);
+
+    $("dot").className = "dot live";
+    $("callTitle").textContent = "In call";
+    $("stop").hidden = false; $("start").hidden = true;
+    startedAt = Date.now();
+    timerId = setInterval(tick, 1000); tick();
+    volumeId = setInterval(() => { updateState(); revealTick(); }, 200);
+  } catch (e) {
+    $("err").textContent = e.message;
+    setState("Not in a call", "");
+    $("start").disabled = false;
+  }
+};
+
+$("stop").onclick = async () => {
+  $("stop").disabled = true;
+  try {
+    if (session) await fetch(`/api/call/${session.sessionId}/stop`, { method: "POST" });
+    micTrack && micTrack.close();
+    client && await client.leave();
+  } finally {
+    clearInterval(timerId); clearInterval(volumeId); finishReveal();
+    $("dot").className = "dot"; $("callTitle").textContent = "Call ended";
+    setState("Not in a call", "");
+    $("stop").hidden = true; $("stop").disabled = false;
+    $("start").hidden = false; $("start").disabled = false;
+  }
+};
+
+function tick() {
+  const s = Math.floor((Date.now() - startedAt) / 1000);
+  $("timer").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// Speaking is read from the agent's audio level in the browser; thinking means
+// the caller's words reached the brain and no reply has come back yet.
+function updateState() {
+  const level = agentTrack ? agentTrack.getVolumeLevel() : 0;
+  if (level > 0.05) setState("Agent speaking", "speaking");
+  else if (thinking) setState("Thinking", "thinking");
+  else setState("Listening", "listening");
+}
+function setState(text, cls) { const s = $("state"); s.textContent = text; s.className = "pill " + cls; }
+
+function resetCall() {
+  if (feed) feed.close();
+  $("feed").innerHTML = ""; $("lastReply").textContent = "";
+  thinking = false; touched = {}; flags = []; lastEventId = 0;
+  agoraParts = {}; captionSeen = false; $("captions").textContent = "";
+  renderFlags(); loadBookings();
+}
+
+// ---------------------------------------------------------------- live feed
+function openFeed(callId) {
+  feed = new EventSource(`/api/calls/${encodeURIComponent(callId)}/events`);
+  feed.onmessage = (m) => render(JSON.parse(m.data));
+  // Say so when the feed breaks instead of leaving the panel blank.
+  // CLOSED = the server refused it (e.g. 404 from a server running old code);
+  // CONNECTING = the connection dropped and the browser is retrying.
+  feed.onopen = () => { $("err").textContent = ""; };
+  feed.onerror = () => {
+    $("err").textContent = feed.readyState === EventSource.CLOSED
+      ? "Live feed not connected. Is the server running the latest code? Restart it and reload."
+      : "Live feed lost, reconnecting…";
+  };
+}
+
+function render(ev) {
+  if (ev.id != null) {                       // live-only events (agent_partial) have no id
+    if (ev.id <= lastEventId) return;
+    lastEventId = ev.id;
+  }
+  const d = ev.data;
+  const box = $("feed");
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  if (["agent", "agent_partial", "error", "unclear", "call_ended", "emergency"].includes(ev.kind)) removePending();
+
+  switch (ev.kind) {
+    case "call_started": box.append(el("div", "sys", `Call started · ${time(ev.ts)}`)); break;
+    case "call_ended":   box.append(el("div", "sys", `Call ended · ${time(ev.ts)}`)); thinking = false; feed.close(); break;
+    case "caller": {
+      removeCaption();
+      // B: Agora sometimes sends the first half of a sentence, then the whole
+      // sentence again. Update the earlier bubble instead of adding a second one.
+      const prev = lastCallerBubble();
+      if (prev && isContinuation(prev.dataset.original, d.text)) {
+        setBubbleText(prev, d.display || d.text, d.text);
+        markUpdated(prev);
+      } else {
+        box.append(bubble("caller", "Caller", d.display || d.text, d.text, ev.ts));
+      }
+      removePending();
+      thinking = true;
+      box.append(pendingBubble());
+      break;
+    }
+    case "agent_partial": {                  // A: the reply as it is being written
+      let live = box.querySelector(".msg.agent.live");
+      if (!live) { live = bubble("agent live", "Agent · speaking…", "", "", ev.ts); box.append(live); }
+      revealText(live, d.display, d.display, false);
+      break;
+    }
+    case "agent": {
+      const live = box.querySelector(".msg.agent.live");
+      const who = d.greeting ? "Agent · greeting" : d.interrupted ? "Agent · reply cut off"
+                : d.capped ? "Agent · shortened" : "Agent";
+      if (d.capped) addFlag("warn", "Reply shortened: the model tried to say more than one answer");
+      if (d.retried_after) addFlag("warn", `LLM rate limit: waited ${d.retried_after} s and retried`);
+      if (d.fallback) addFlag("info", "Main LLM failed: this reply came from the backup LLM");
+      if (d.tokens > 4000) addFlag("warn", `Large turn: ${d.tokens} tokens (free Groq limit is 8000 per minute)`);
+      // The live bubble becomes the final one; its words keep pace with the voice.
+      const b = live || bubble("agent", who, "", "", ev.ts);
+      if (live) { live.classList.remove("live"); live.querySelector(".who").textContent = `${who} · ${shortTime(ev.ts)}`; }
+      else box.append(b);
+      revealText(b, d.display || d.text, d.text, true);
+      thinking = false;
+      if (d.first_token_ms != null) {
+        $("lastReply").textContent = `last reply ${d.first_token_ms} ms` + (d.tokens ? ` · ${d.tokens} tokens` : "");
+        if (d.first_token_ms > 1500) addFlag("warn", `Slow reply: ${d.first_token_ms} ms to first word`);
+      }
+      break;
+    }
+    case "emergency":
+      box.append(chip("bad keep", "Emergency guard fired: told caller to dial 108"));
+      addFlag("bad", `Emergency words heard: "${d.text}"`);
+      break;
+    case "error":
+      box.append(chip("bad", `Brain failed: ${d.message}`));
+      addFlag("bad", /RateLimit|429/.test(d.message) ? "LLM rate limit hit (Groq 429): caller heard the failure message"
+                   : /Timeout/.test(d.message) ? "LLM too slow (over 8 s): caller heard the failure message"
+                   : "Brain failed on a turn (caller heard the failure message)");
+      thinking = false;
+      break;
+    case "tool": box.append(toolChip(d)); break;
+    case "ignored": box.append(el("div", "sys", "Noise heard, no words: ignored")); break;
+    case "unclear":
+      box.append(chip("warn", "Speech-to-text heard another language: asked the caller to repeat"));
+      addFlag("warn", `Unclear transcript (wrong language/script): "${d.text}"`);
+      break;
+    case "guardrail": {                      // the agent declined, warned, or ended the call
+      const text = d.type === "time-limit" ? `Guardrail: call reached ${d.minutes} min, ended politely`
+                 : d.type === "abuse" ? `Guardrail: abusive language (${d.count}/${d.limit})`
+                                        + (d.end ? ", call ended" : ", caller warned")
+                 : `Guardrail: off-topic request declined (${d.count}/${d.limit} in a row)`
+                                        + (d.end ? ", call ended" : "");
+      box.append(chip((d.end ? "bad" : "warn") + " keep", text));
+      addFlag(d.end ? "bad" : "warn", text);
+      if (d.end) hangUpAfterGoodbye();
+      break;
+    }
+  }
+  if (atBottom) box.scrollTop = box.scrollHeight;
+}
+
+// A guardrail ended the call: hang up once the agent's goodbye has been heard
+// (1.5 s of silence after it started), or after 20 s at most.
+function hangUpAfterGoodbye() {
+  let quiet = 0, waited = 0;
+  const id = setInterval(() => {
+    waited += 300;
+    const speaking = agentTrack && agentTrack.getVolumeLevel() > 0.02;
+    quiet = speaking ? 0 : quiet + 300;
+    if ((waited > 2000 && quiet >= 1500) || waited > 20000) {
+      clearInterval(id);
+      if (session && !$("stop").hidden) $("stop").onclick();   // only if this call is still on
+    }
+  }, 300);
+}
+
+function removePending() { document.querySelectorAll("#feed .pending").forEach((n) => n.remove()); }
+
+// A bubble keeps both versions of its text: `display` (digits, Hindi in Latin
+// letters) and `original` (exactly as heard/written, Devanagari). The toggle
+// picks which one shows; hovering shows the other.
+function bubble(cls, who, display, original, ts) {
+  const b = el("div", "msg " + cls);
+  const w = el("span", "who", ts ? `${who} · ${shortTime(ts)}` : who);
+  b.append(w, el("span", "body"));
+  setBubbleText(b, display, original);
+  return b;
+}
+
+function setBubbleText(b, display, original) {
+  b.dataset.display = display || "";
+  b.dataset.original = original || display || "";
+  const shown = script === "hindi" ? b.dataset.original : b.dataset.display;
+  const other = script === "hindi" ? b.dataset.display : b.dataset.original;
+  const body = b.querySelector(".body");
+  body.textContent = "";
+  appendWithTimeList(body, shown);
+  b.title = other && other !== shown ? (script === "hindi" ? "On screen as: " : "As heard / spoken: ") + other : "";
+}
+
+// A: during a live call, an agent bubble shows its words gradually, moving on
+// only while the agent's audio is playing (about 3 words a second), so the text
+// follows the voice. The LLM writes the whole reply in well under a second, so
+// without this the text would race ahead. Replays show the full text at once.
+let reveal = null;   // { b, words, n, final, quiet }
+
+function revealText(b, display, original, final) {
+  b.dataset.display = display || ""; b.dataset.original = original || display || "";
+  if (!session || !agentTrack) { if (final) setBubbleText(b, display, original); else showWords(b, display); return; }
+  const words = (script === "hindi" ? b.dataset.original : b.dataset.display).split(/(\s+)/);
+  if (reveal && reveal.b !== b) finishReveal();          // a new reply: show the old one fully
+  reveal = reveal && reveal.b === b ? { ...reveal, words, final } : { b, words, n: 0, final, quiet: 0 };
+  drawReveal();
+}
+
+function revealTick() {
+  if (!reveal) return;
+  const speaking = agentTrack && agentTrack.getVolumeLevel() > 0.02;
+  if (speaking) { reveal.n += 1; reveal.quiet = 0; }      // a word or a space per 200 ms tick: ~2.5 words/s
+  else if (reveal.final && ++reveal.quiet > 15) reveal.n = reveal.words.length;   // 3 s of silence: show all
+  drawReveal();
+}
+
+function drawReveal() {
+  if (!reveal) return;
+  if (reveal.final && reveal.n >= reveal.words.length) return finishReveal();
+  showWords(reveal.b, reveal.words.slice(0, reveal.n).join("") || "…");
+  const box = $("feed"); box.scrollTop = box.scrollHeight;
+}
+
+function finishReveal() {
+  if (!reveal) return;
+  const { b, final } = reveal;
+  reveal = null;
+  if (final) setBubbleText(b, b.dataset.display, b.dataset.original);
+}
+
+function showWords(b, text) { b.querySelector(".body").textContent = text; }
+
+function pendingBubble() {                    // D: "thinking…" as three pulsing dots
+  const p = el("div", "msg agent pending");
+  p.append(el("span"), el("span"), el("span"));
+  p.title = "Thinking…";
+  return p;
+}
+
+function lastCallerBubble() {
+  const all = $("feed").querySelectorAll(".msg.caller:not(.caption)");
+  return all[all.length - 1];
+}
+
+// "वन टू three four five" -> "वन टू three four five One two three four five." is
+// the same turn growing. Compare without spaces and punctuation.
+const squash = (s) => (s || "").toLowerCase().replace(/[\s\p{P}]+/gu, "");
+function isContinuation(prev, next) {
+  const a = squash(prev), b = squash(next);
+  return a.length > 0 && b.startsWith(a);
+}
+
+function markUpdated(b) {
+  const who = b.querySelector(".who");
+  if (!who.querySelector(".tag")) who.append(el("span", "tag", "updated"));
+}
+
+function applyScript(mode) {
+  script = mode;
+  try { localStorage.setItem("script", mode); } catch (e) {}
+  $("showHinglish").className = mode === "hinglish" ? "on" : "";
+  $("showHindi").className = mode === "hindi" ? "on" : "";
+  document.querySelectorAll("#feed .msg:not(.pending)").forEach((b) => setBubbleText(b, b.dataset.display, b.dataset.original));
+}
+$("showHinglish").onclick = () => applyScript("hinglish");
+$("showHindi").onclick = () => applyScript("hindi");
+
+// ---------------------------------------------------------------- C: live captions
+// Agora data-stream messages are either plain JSON or chunked as
+// "messageId|partIndex|partCount|base64(JSON)". We rebuild them, and show the
+// caller's words while they speak. The server's final caller event replaces it.
+let agoraParts = {}, captionSeen = false, captionTimer;
+const loggedTypes = new Set();
+
+function onAgoraData(payload) {
+  let s;
+  try { s = new TextDecoder().decode(payload); } catch (e) { return; }
+  if (s.startsWith("{")) return handleAgoraObject(s);
+  const [id, idx, total, b64] = s.split("|");
+  if (!b64) return logType("unknown-format", s.slice(0, 80));
+  const entry = (agoraParts[id] ||= { total: Number(total), chunks: {} });
+  entry.chunks[idx] = b64;
+  if (Object.keys(entry.chunks).length < entry.total) return;
+  delete agoraParts[id];
+  const joined = Object.keys(entry.chunks).sort((a, b) => a - b).map((k) => entry.chunks[k]).join("");
+  try {
+    const bytes = Uint8Array.from(atob(joined), (c) => c.charCodeAt(0));
+    handleAgoraObject(new TextDecoder().decode(bytes));
+  } catch (e) { logType("decode-error", String(e)); }
+}
+
+function handleAgoraObject(json) {
+  let o;
+  try { o = JSON.parse(json); } catch (e) { return logType("bad-json", json.slice(0, 80)); }
+  const type = String(o.object || o.type || "");
+  logType(type, o);
+  if (/user/i.test(type) && /transcri/i.test(type) && o.text) {
+    showCaption(o.text, Boolean(o.final ?? o.is_final ?? o.turn_status === 1));
+  }
+}
+
+function logType(type, sample) {                // once per type, to help debug the format
+  if (loggedTypes.has(type)) return;
+  loggedTypes.add(type);
+  console.info("[agora data]", type, sample);
+}
+
+function showCaption(text, final) {
+  captionSeen = true; captionsState("live");
+  const box = $("feed");
+  let cap = box.querySelector(".msg.caller.caption");
+  if (!cap) { cap = bubble("caller caption", "Caller · speaking…", text, text); box.append(cap); }
+  setBubbleText(cap, text, text);
+  box.scrollTop = box.scrollHeight;
+  clearTimeout(captionTimer);
+  captionTimer = setTimeout(removeCaption, final ? 8000 : 15000);   // in case no caller event follows
+}
+function removeCaption() { document.querySelectorAll("#feed .msg.caller.caption").forEach((n) => n.remove()); }
+
+function captionsState(s) {
+  const c = $("captions");
+  if (s === "live") c.textContent = "captions: live";
+  else if (s === "waiting") {
+    c.textContent = "captions: waiting…";
+    setTimeout(() => { if (!captionSeen && session) c.textContent = "captions: none received"; }, 30000);
+  }
+}
+
+// When a message offers 2+ times ("10:00 AM, 10:15 AM, ya 10:30 AM"), show them
+// as a list, one time per line, instead of inside the sentence.
+const TIME = String.raw`\d{1,2}:\d{2} [AP]M`;
+const TIME_LIST = new RegExp(`${TIME}(?:\\s*(?:,|ya|or|aur|and|—|-)\\s*(?:ya\\s+|or\\s+)?${TIME})+`);
+function appendWithTimeList(node, text) {
+  const m = text.match(TIME_LIST);
+  if (!m) { node.append(document.createTextNode(text)); return; }
+  const before = text.slice(0, m.index).replace(/[\s—:-]+$/, "");
+  const after = text.slice(m.index + m[0].length).replace(/^[\s.,।]+/, "");
+  if (before) node.append(document.createTextNode(before + ":"));
+  const ul = el("ul", "times");
+  m[0].match(new RegExp(TIME, "g")).forEach((t) => ul.append(el("li", null, t)));
+  node.append(ul);
+  if (after) node.append(document.createTextNode(after));
+}
+
+// Event lines show only in debug mode, except ones staff need ("keep"):
+// bookings, cancellations, handovers and emergencies.
+function chip(cls, text, raw) {
+  const c = el("div", "ev " + cls + (/\bkeep\b/.test(cls) ? "" : " dbg"));
+  if (!raw) { c.textContent = text; return c; }
+  const det = el("details"); det.append(el("summary", null, text), el("pre", null, raw));
+  c.append(det);
+  return c;
+}
+
+// One readable line per tool call; the full arguments and result are one click away.
+function toolChip({ name, args, result }) {
+  const a = typeof args === "object" && args ? args : {};
+  const r = typeof result === "object" && result ? result : {};
+  const raw = JSON.stringify({ args, result }, null, 2);
+  if (r.error && name === "book_appointment") {
+    addFlag("warn", `Booking refused (phone "${a.patient_phone}"): ${r.error.split(".")[0]}`);
+    return chip("warn", `Booking refused: ${r.error}`, raw);
+  }
+  if (r.error) {
+    addFlag("warn", `${name} failed: ${r.error}`);
+    return chip("warn", `${name} failed: ${r.error}`, raw);
+  }
+  switch (name) {
+    case "check_availability": {
+      const offer = (r.suggest || r.free_times || []).map(to12h).join(", ");
+      const text = r.note ? `Checked ${r.doctor} on ${r.date}: ${r.note}`
+                          : `Checked ${r.doctor} on ${r.date}: suggested ${offer || "none"} · ${r.summary || ""}`;
+      return chip("", text, raw);
+    }
+    case "book_appointment": {
+      if (r.already_booked) {
+        addFlag("info", `Tried to book again: kept existing booking #${r.booking_id}`);
+        return chip("", `Already booked #${r.booking_id} · not booked twice`, raw);
+      }
+      touched[r.booking_id] = "new";
+      loadBookings();
+      checkPhone(a.patient_phone);
+      return chip("ok keep", `Booked #${r.booking_id} · ${a.patient_name} · ${r.doctor} · ${r.when}`, raw);
+    }
+    case "cancel_appointment": {
+      if (r.cancelled) {
+        touched[a.booking_id] = "cancelled";
+        loadBookings();
+        return chip("ok keep", `Cancelled booking #${a.booking_id}`, raw);
+      }
+      addFlag("warn", `Cancel failed for #${a.booking_id} with phone ${a.patient_phone}`);
+      return chip("warn", `Cancel failed: no active booking #${a.booking_id} with phone ${a.patient_phone}`, raw);
+    }
+    case "transfer_to_human":
+      addFlag("info", `Asked for staff: ${a.reason || "no reason given"}`);
+      return chip("warn keep", `Handover to staff: ${a.reason || ""} (not real yet: only logged)`, raw);
+    default:
+      return chip("", `${name}`, raw);
+  }
+}
+
+// Indian mobile numbers have 10 digits; STT often adds or drops one.
+function checkPhone(phone) {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  if (digits.length !== 10) addFlag("warn", `Phone saved as "${phone}": ${digits.length} digits, expected 10`);
+}
+
+// ---------------------------------------------------------------- side panels
+function addFlag(level, text) { flags.push({ level, text }); renderFlags(); }
+function renderFlags() {
+  const box = $("flags"); box.innerHTML = "";
+  if (!flags.length) { box.append(el("p", "none", "Nothing flagged yet.")); return; }
+  flags.forEach((f) => box.append(el("div", "flag " + f.level, f.text)));
+}
+
+// Appointments panel: only bookings MADE today (by when they were created, not
+// the appointment date), newest first, in a fixed-height list that scrolls.
+async function loadBookings() {
+  const box = $("bookings");
+  try {
+    const rows = await (await fetch("/api/bookings")).json();
+    const today = new Date().toLocaleDateString("en-CA");               // YYYY-MM-DD, local time
+    const madeToday = (b) => new Date(b.created_at).toLocaleDateString("en-CA") === today;
+    const shown = rows.filter((b) => madeToday(b) && (b.status === "booked" || touched[b.id]))
+                      .sort((a, b) => b.created_at.localeCompare(a.created_at));
+    const active = shown.filter((b) => b.status === "booked").length;
+    $("bookedTitle").textContent = `Booked today · ${active}`;
+    box.innerHTML = "";
+    if (!shown.length) { box.append(el("p", "none", "No bookings made today yet.")); return; }
+    shown.forEach((b) => box.append(apptCard(b)));
+    box.scrollTop = 0;                         // newest (the one just made) is on top
+  } catch (e) {
+    box.innerHTML = ""; box.append(el("p", "none", "Couldn't load appointments."));
+  }
+}
+
+// One card per appointment: doctor, speciality, time, patient, phone, fee.
+function apptCard(b) {
+  const state = b.status === "cancelled" ? "cancelled" : touched[b.id] === "new" ? "new" : "";
+  const card = el("div", "appt " + state);
+  const top = el("div", "top");
+  top.append(el("span", "badge " + state, `${state === "new" ? "New" : state === "cancelled" ? "Cancelled" : "Booked"} · #${b.id}`),
+             el("span", "fee", b.fee_inr != null ? `₹${b.fee_inr}` : ""));
+  const when = new Date(b.slot_start).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const line = (k, v) => { const d = el("div", "line"); d.append(el("span", "k", k), document.createTextNode(v)); return d; };
+  card.append(top, el("div", "doc", b.doctor_name), el("div", "spec", b.speciality || ""),
+              line("When", when), line("Patient", b.patient_name_display || b.patient_name), line("Phone", formatPhone(b.patient_phone)),
+              el("div", "booked-at", "booked " + new Date(b.created_at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })));
+  return card;
+}
+
+const to12h = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; };
+
+const formatPhone = (p) => { const d = String(p || "").replace(/\D/g, ""); return d.length === 10 ? `${d.slice(0, 5)} ${d.slice(5)}` : p; };
+
+const time = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const shortTime = (ts) => new Date(ts).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", second: "2-digit" });
+
+applyScript(script);
+
+let debug = false;
+try { debug = localStorage.getItem("debug") === "1"; } catch (e) {}
+function applyDebug(on) {
+  debug = on;
+  document.body.classList.toggle("debug", on);
+  $("debugBtn").className = on ? "on" : "";
+  $("debugBtn").textContent = on ? "Debug: on" : "Debug";
+  try { localStorage.setItem("debug", on ? "1" : "0"); } catch (e) {}
+}
+$("debugBtn").onclick = () => applyDebug(!debug);
+applyDebug(debug);
+
+// Review a saved call: http://localhost:8000/?call=<call id>
+const reviewId = new URLSearchParams(location.search).get("call");
+if (reviewId) { resetCall(); $("callId").textContent = reviewId; $("callTitle").textContent = "Reviewing a call"; openFeed(reviewId); }
+else loadBookings();
+</script>
+</body>
+</html>

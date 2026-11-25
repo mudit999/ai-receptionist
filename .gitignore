@@ -1,0 +1,31 @@
+# Secrets — never commit real keys
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Call data (recordings/transcripts contain patient data — DPDP Act).
+# receptionist.db is committed while it holds only fake test calls; ignore it
+# (add *.db here) before any real patient calls.
+recordings/
+transcripts/
+*.wav
+*.mp3
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# Dashboard (Week 4)
+node_modules/
+.next/
+# TTS voice samples (audio, regenerated on demand)
+voice-samples/

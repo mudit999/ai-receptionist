@@ -1,0 +1,19 @@
+[project]
+name = "ai-receptionist"
+version = "0.1.0"
+description = "AI phone receptionist POC: Agora Conversational AI + Murf TTS, pluggable providers"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.27",
+    "openai>=1.50",
+    "python-dotenv>=1.0",
+    "agora-agents>=2.15",   # used only for Agora token helpers, inside the Agora adapter
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
