@@ -32,24 +32,35 @@ swapping Agora touches one file + the test page.
 
 ## Run it
 
-1. **Accounts**: Agora project with Conversational AI enabled and an App Certificate
+**First time only**
+1. Install `uv` (`curl -LsSf https://astral.sh/uv/install.sh | sh`) and ngrok
+   (`brew install ngrok`, then `ngrok config add-authtoken <token>`).
+2. **Accounts**: Agora project with Conversational AI enabled and an App Certificate
    (console.agora.io); Sarvam API key (dashboard.sarvam.ai), used for both STT and TTS;
    Groq key (console.groq.com). Optional: Gemini key (aistudio.google.com) for the backup LLM.
-2. `cp .env.example .env` and fill it in.
-3. Install: `uv sync`
+3. `cp .env.example .env` and fill it in. `PUBLIC_BASE_URL` is your ngrok address
+   (a free static domain from the ngrok dashboard, e.g. `https://xyz.ngrok-free.dev`).
 4. Voice: Sarvam's `ritu` is the default. To change it, set `SARVAM_TTS_SPEAKER`
    (bulbul:v3 voices are listed in `.env.example`; the older names in Agora's docs,
    like "anushka", no longer work). With Murf instead: `TTS_PROVIDER=murf` and
    `uv run python scripts/murf_voices.py` → set `MURF_VOICE_ID`.
-5. Expose the server so Agora's cloud can reach the brain:
-   `ngrok http 8000` → put the https URL in `PUBLIC_BASE_URL`.
-6. Start: `uv run uvicorn app.main:app --port 8000`
-7. Open **http://localhost:8000**, click *Start call*, allow the mic, talk.
-   The console shows the conversation live, every tool the brain ran, the
-   appointments list and flags (bad phone number, emergency, slow reply...).
-   Calls are saved; review one later at http://localhost:8000/?call=<call id>.
-   Bookings as JSON: http://localhost:8000/api/bookings
-   The console only opens on localhost: through ngrok everything except /llm is blocked.
+
+**Every time**
+```bash
+./scripts/start.sh
+```
+It sets up the Python environment (`uv sync`, no manual venv needed), checks `.env`,
+sends one tiny request to the main and backup LLMs, starts the ngrok tunnel,
+starts the server, checks the brain is reachable through the tunnel, and prints
+**Ready: open http://localhost:8000**. Ctrl+C stops everything, ngrok included.
+`./scripts/start.sh --reload` also restarts the server on code changes (drops a call in progress).
+Check the LLMs alone: `uv run python scripts/check_llms.py`.
+
+Then open **http://localhost:8000**, click *Start call*, allow the mic, talk.
+The console shows the conversation live, every tool the brain ran, today's
+bookings and (in Debug mode) flags. Calls are saved; review one later at
+http://localhost:8000/?call=<call id>. Bookings as JSON: http://localhost:8000/api/bookings.
+The console only opens on localhost: through ngrok everything except /llm is blocked.
 
 Tests (no keys needed): `uv run pytest`
 

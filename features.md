@@ -7,6 +7,7 @@ Ideas and requests to plan together. Bugs and test-call findings live in [issues
 - **Show Agora's agent events in the console** (speech-to-text errors, speech start and end), so failures aren't silent. Needs Agora's notification setup.
 
 ## Done
+- **One-command start** (25 Nov): `./scripts/start.sh` runs uv sync, checks .env, pings both LLMs, starts ngrok and the server, verifies the brain through the tunnel; Ctrl+C stops all.
 - **Guardrails** (24 Nov): code rules (real slots only, max 30 days ahead, 3 bookings per phone per day); the prompt declines off-topic, social or personal requests and role-change tricks, tagging them `[off-topic]`/`[abuse]` (a code backup catches untagged refusals); 3 off-topic turns in a row, a 2nd abusive turn, or 10 minutes end the call politely; a console chip for each. Check the prompt with `uv run python scripts/guardrail_eval.py` (31 tricky lines against the real LLM).
 - **Sarvam voice option** (21 Nov): `TTS_PROVIDER=sarvam` uses Sarvam Bulbul (default voice anushka) with the same Sarvam key as STT; `TTS_PROVIDER=murf` switches back. To compare on calls.
 - **Debug mode** (21 Nov): a toggle at the top right; flags, tool lines and timings only show when it's on. Bookings, cancellations, handovers and emergencies always show.
