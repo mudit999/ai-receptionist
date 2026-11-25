@@ -36,6 +36,27 @@ WORDS = {
     "दिए": "diye", "जी": "ji", "हाँ": "haan", "हां": "haan", "क्यों": "kyon", "कहाँ": "kahan",
     "यहाँ": "yahan", "वहाँ": "wahan", "धन्यवाद": "dhanyavaad", "शुक्रिया": "shukriya",
     "कृपया": "kripya", "ठीक": "theek", "स्टाफ़": "staff", "स्टाफ": "staff",
+    # Hindi words the letter rules spell stiffly
+    "उपलब्ध": "uplabdh", "दोपहर": "dopahar", "विकल्प": "vikalp", "स्वागत": "swagat",
+    "सहायता": "sahayata", "संपर्क": "sampark", "समस्या": "samasya", "विशेषज्ञ": "visheshagya",
+    # English words that STT (Sarvam, Hindi mode) and the agent write in Hindi letters.
+    # Letter by letter they came out as "janral phijishiyan", "avelebal" (24 Nov call).
+    "जनरल": "general", "फिजिशियन": "physician", "फ़िज़िशियन": "physician", "फिज़िशियन": "physician",
+    "पीडियाट्रिशियन": "paediatrician", "पेडियाट्रिशियन": "paediatrician", "पेडियाट्रिशन": "paediatrician",
+    "स्पेशलिस्ट": "specialist", "डेंटिस्ट": "dentist", "सर्जन": "surgeon", "नर्स": "nurse",
+    "अवेलेबल": "available", "अवेलेबल।": "available", "एड्रेस": "address", "लोकेशन": "location",
+    "चेकअप": "checkup", "चेक": "check", "रिपोर्ट": "report", "टेस्ट": "test", "ब्लड": "blood",
+    "एक्स-रे": "X-ray", "स्कैन": "scan", "दवाई": "dawai", "मेडिसिन": "medicine", "प्रिस्क्रिप्शन": "prescription",
+    "हॉस्पिटल": "hospital", "एम्बुलेंस": "ambulance", "फॉलो": "follow", "अप": "up",
+    "कैंसल": "cancel", "रीशेड्यूल": "reschedule", "कन्फर्म": "confirm", "चेंज": "change",
+    "मॉर्निंग": "morning", "ईवनिंग": "evening", "टुडे": "today", "टुमॉरो": "tomorrow", "नेक्स्ट": "next",
+    "वीक": "week", "मंडे": "Monday", "संडे": "Sunday", "सैटरडे": "Saturday",
+    "प्लीज़": "please", "प्लीज": "please", "सॉरी": "sorry", "ओके": "ok", "थैंक": "thank", "यू": "you",
+    "हैलो": "hello", "हेलो": "hello", "हाय": "hi", "बोन्स": "bones", "बोन": "bone",
+    "पेशेंट": "patient", "फैमिली": "family", "फ्री": "free", "पेमेंट": "payment", "कैश": "cash", "यूपीआई": "UPI",
+    # English digits as STT writes them (also understood by app/brain/phone.py)
+    "वन": "one", "टू": "two", "थ्री": "three", "फोर": "four", "फ़ोर": "four", "फाइव": "five",
+    "फ़ाइव": "five", "सिक्स": "six", "सेवन": "seven", "एट": "eight", "नाइन": "nine", "ज़ीरो": "zero", "जीरो": "zero",
 }
 
 # --- the letter table ------------------------------------------------------
@@ -170,5 +191,15 @@ def to_hinglish(text: str) -> str:
     """Convert every Devanagari word to Hinglish; leave everything else as it is."""
     out = _DEVA_WORD.sub(_convert, text.translate(_DEVA_DIGITS))
     out = out.replace("।", ".").replace("॥", ".")
-    # Capitalise the first letter of each sentence for readability.
-    return re.sub(r"(^|[.?!]\s*)([a-z])", lambda m: m.group(1) + m.group(2).upper(), out)
+    # Capitalise the first letter of each sentence ("Dr." is not a sentence end).
+    out = re.sub(r"(^|(?<!Dr)[.?!]\s*)([a-z])", lambda m: m.group(1) + m.group(2).upper(), out)
+    # The clinic's doctors' names: "Dr. Anil sharma" / "doctor anil sharma" -> "Anil Sharma".
+    return _NAMES.sub(lambda m: m.group().capitalize(), out)
+
+
+def _doctor_name_words() -> set[str]:
+    from app.brain.clinic import DOCTORS
+    return {w.lower() for d in DOCTORS.values() for w in d["name"].replace("Dr.", "").split()}
+
+
+_NAMES = re.compile(r"\b(" + "|".join(sorted(_doctor_name_words(), key=len, reverse=True)) + r")\b")
