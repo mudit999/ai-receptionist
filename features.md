@@ -3,6 +3,21 @@
 Ideas and requests to plan together. Bugs and test-call findings live in [issues.md](issues.md).
 
 ## Next up (to plan together)
+- **Stronger emergency guard** (planned 24 Nov, waiting on 3 decisions). Tested on 15 realistic sentences, the
+  guard in `app/brain/safety.py` missed: "सीने में बहुत दर्द", "चेस्ट में दर्द", "हार्ट अटैक", "सांस फूल रही",
+  seizures, accidents, poisoning.
+  - Plan: normalise spellings (सांस/साँस, ज़/ज); "near each other" rules (body word within 4 words of a
+    symptom word); Devanagari spellings of English words (चेस्ट, हार्ट अटैक, स्ट्रोक, ब्लीडिंग, एक्सीडेंट);
+    new cases: seizure (मिर्गी, दौरा पड़ but not "दिल का"), serious accident/head injury, poisoning/overdose
+    (ज़हर), severe allergy (throat swelling + breathing); console shows which case fired; tests for each
+    phrase plus sentences that must not fire ("पेट में हल्का दर्द", "दादा जी का दौरा बनारस का").
+  - Decisions needed: (1) approve or edit the word list (add snake bite, burns, high fever in a baby?);
+    (2) suicidal thoughts: include, with a separate reply pointing to Tele-MANAS 14416 and 112 (verify the
+    numbers first), or leave out; (3) keep firing even when the caller says "not" (recommended: yes).
+- **Health endpoint for the startup check.** `start.sh` checks the tunnel by calling the brain with a wrong
+  key, so the log shows a harmless `401 Unauthorized` at startup that looks like an error. Add
+  `GET /llm/health` (200 OK, allowed through ngrok) and point the check at it, so a 401 only ever means a
+  real key problem during a call.
 - **A pre-flight check before a call.** On *Start call*, the server calls its own public URL (`PUBLIC_BASE_URL/llm`). If ngrok is down, the call doesn't start, and the console says "ngrok tunnel is down: start `ngrok http 8000`". This would have prevented 3 silent calls on 20 Nov.
 - **Show Agora's agent events in the console** (speech-to-text errors, speech start and end), so failures aren't silent. Needs Agora's notification setup.
 
